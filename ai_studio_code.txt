@@ -1,0 +1,723 @@
+import React, { useState, useEffect } from 'react';
+import { Service, DaySchedule, Booking, TimeSlot } from './types';
+import { ServiceCard } from './components/ServiceCard';
+import { Button } from './components/Button';
+import { ChatWidget } from './components/ChatWidget';
+import { Calendar, Phone, Mail, MapPin, Instagram, CheckCircle, Clock, Menu, X, ShieldCheck, User, Download, ImageOff } from 'lucide-react';
+import { BUSINESS_DETAILS, SERVICES } from './data';
+
+// --- HELPER FUNCTIONS ---
+
+// Generate next 14 days availability
+const generateAvailability = (): DaySchedule[] => {
+  const dates: DaySchedule[] = [];
+  const today = new Date();
+  
+  for (let i = 0; i < 14; i++) {
+    const d = new Date(today);
+    d.setDate(today.getDate() + i);
+    const dateStr = d.toISOString().split('T')[0];
+    
+    // Simulate: Closed on Sundays if indicated in data, or just basic logic
+    if (d.getDay() === 0 && BUSINESS_DETAILS.hours.sunday === 'Closed') continue;
+
+    const slots: TimeSlot[] = [
+      { time: '09:00', available: Math.random() > 0.2 },
+      { time: '10:30', available: Math.random() > 0.2 },
+      { time: '12:00', available: Math.random() > 0.2 },
+      { time: '13:30', available: Math.random() > 0.2 },
+      { time: '15:00', available: Math.random() > 0.2 },
+      { time: '16:30', available: Math.random() > 0.2 },
+    ];
+
+    dates.push({ date: dateStr, slots });
+  }
+  return dates;
+};
+
+// --- COMPONENTS ---
+
+const TopBar = () => (
+  <div className="bg-brand-900 text-brand-50 py-2 px-4 text-xs md:text-sm">
+    <div className="max-w-7xl mx-auto flex justify-between items-center">
+      <div className="flex space-x-4">
+        <span className="flex items-center"><Phone className="w-3 h-3 mr-1" /> {BUSINESS_DETAILS.phone}</span>
+        <span className="hidden sm:flex items-center"><Mail className="w-3 h-3 mr-1" /> {BUSINESS_DETAILS.email}</span>
+      </div>
+      <div className="flex space-x-4">
+        <span className="flex items-center"><Clock className="w-3 h-3 mr-1" /> Mon - Sat: {BUSINESS_DETAILS.hours.weekdays}</span>
+      </div>
+    </div>
+  </div>
+);
+
+const Navbar = ({ onNavClick, activeSection }: { onNavClick: (s: string) => void, activeSection: string }) => {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const links = [
+    { name: 'Home', id: 'home' },
+    { name: 'About', id: 'about' },
+    { name: 'Services', id: 'services' },
+    { name: 'Contact', id: 'contact' },
+  ];
+
+  return (
+    <nav className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-brand-100 shadow-sm">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex justify-between h-20 items-center">
+          <div className="flex items-center cursor-pointer group" onClick={() => onNavClick('home')}>
+            <span className="font-serif text-3xl font-bold text-brand-900 tracking-tighter group-hover:text-brand-600 transition-colors">
+              {BUSINESS_DETAILS.name.split(' ')[0]}<span className="text-brand-500">{BUSINESS_DETAILS.name.split(' ').slice(1).join(' ')}</span>
+            </span>
+          </div>
+          
+          <div className="hidden md:flex space-x-8 items-center">
+            {links.map((link) => (
+              <button
+                key={link.id}
+                onClick={() => onNavClick(link.id)}
+                className={`${activeSection === link.id ? 'text-brand-600 font-bold' : 'text-stone-600 hover:text-brand-500'} transition-colors font-medium text-sm uppercase tracking-wide`}
+              >
+                {link.name}
+              </button>
+            ))}
+            <Button size="sm" onClick={() => onNavClick('booking')}>Book Now</Button>
+          </div>
+
+          <div className="md:hidden">
+            <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="text-stone-600">
+              {mobileMenuOpen ? <X /> : <Menu />}
+            </button>
+          </div>
+        </div>
+      </div>
+      
+      {mobileMenuOpen && (
+        <div className="md:hidden bg-white border-t border-stone-100 p-4 space-y-2 shadow-lg absolute w-full z-50">
+           {links.map((link) => (
+              <button
+                key={link.id}
+                onClick={() => {
+                  onNavClick(link.id);
+                  setMobileMenuOpen(false);
+                }}
+                className="block w-full text-left px-4 py-3 text-stone-700 hover:bg-brand-50 rounded-lg font-medium"
+              >
+                {link.name}
+              </button>
+            ))}
+            <div className="pt-2">
+              <Button className="w-full" onClick={() => { onNavClick('booking'); setMobileMenuOpen(false); }}>Book Now</Button>
+            </div>
+        </div>
+      )}
+    </nav>
+  );
+};
+
+const SuccessModal = ({ 
+  isOpen, 
+  onClose, 
+  bookingDetails 
+}: { 
+  isOpen: boolean; 
+  onClose: () => void; 
+  bookingDetails: Booking | null 
+}) => {
+  if (!isOpen || !bookingDetails) return null;
+
+  const handleDownloadReceipt = () => {
+    const receiptText = `
+${BUSINESS_DETAILS.name.toUpperCase()} - BOOKING RECEIPT
+------------------------------------------------
+Date Issued: ${new Date().toLocaleDateString()}
+Booking Ref: #${bookingDetails.id.slice(-6)}
+
+CLIENT DETAILS
+Name: ${bookingDetails.clientName}
+Email: ${bookingDetails.clientEmail}
+Phone: ${bookingDetails.clientPhone}
+
+APPOINTMENT
+Service: ${SERVICES.find(s => s.id === bookingDetails.serviceId)?.name || 'Nail Service'}
+Date: ${bookingDetails.date}
+Time: ${bookingDetails.time}
+
+PAYMENT
+Status: Deposit Paid
+Amount: R${bookingDetails.depositAmount.toFixed(2)}
+
+Please arrive 10 minutes early.
+Cancellation Policy: 24 hours notice required.
+------------------------------------------------
+Thank you for choosing ${BUSINESS_DETAILS.name}!
+    `;
+    
+    const blob = new Blob([receiptText], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Receipt_${bookingDetails.clientName.replace(' ', '_')}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-300">
+      <div className="bg-white rounded-2xl p-8 max-w-md w-full text-center shadow-2xl relative">
+        <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
+          <CheckCircle className="w-10 h-10 text-green-600" />
+        </div>
+        <h3 className="text-2xl font-serif font-bold text-brand-900 mb-2">Booking Confirmed!</h3>
+        <p className="text-stone-600 mb-6">
+          Thank you! A confirmation has been sent to <strong>{bookingDetails.clientEmail}</strong>.
+        </p>
+        
+        <div className="bg-brand-50 p-4 rounded-lg text-sm text-brand-800 mb-6 text-left">
+           <h4 className="font-bold mb-1 border-b border-brand-200 pb-1">Booking Summary</h4>
+           <p className="flex justify-between mt-1"><span>Date:</span> <strong>{bookingDetails.date} @ {bookingDetails.time}</strong></p>
+           <p className="flex justify-between"><span>Deposit Paid:</span> <strong>R{bookingDetails.depositAmount.toFixed(2)}</strong></p>
+        </div>
+
+        <div className="space-y-3">
+          <Button onClick={handleDownloadReceipt} variant="outline" className="w-full flex items-center justify-center">
+            <Download className="w-4 h-4 mr-2" /> Download Receipt
+          </Button>
+          <Button onClick={onClose} className="w-full">Back to Home</Button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const Footer = ({ onNavClick }: { onNavClick: (s: string) => void }) => (
+  <footer className="bg-stone-900 text-stone-300 py-12">
+    <div className="max-w-7xl mx-auto px-4 grid md:grid-cols-4 gap-8">
+      <div>
+        <h4 className="text-2xl font-serif font-bold text-white mb-4">{BUSINESS_DETAILS.name}</h4>
+        <p className="text-sm leading-relaxed mb-4">
+          Premium nail care services in the heart of the city. Dedicated to hygiene, artistry, and your relaxation.
+        </p>
+        <div className="flex space-x-4">
+          <a href="#" className="hover:text-white transition-colors"><Instagram className="w-5 h-5" /></a>
+          <a href="#" className="hover:text-white transition-colors"><Mail className="w-5 h-5" /></a>
+          <a href="#" className="hover:text-white transition-colors"><Phone className="w-5 h-5" /></a>
+        </div>
+      </div>
+      
+      <div>
+        <h5 className="text-white font-bold mb-4 uppercase tracking-wider text-sm">Quick Links</h5>
+        <ul className="space-y-2 text-sm">
+          <li><button onClick={() => onNavClick('home')} className="hover:text-brand-400">Home</button></li>
+          <li><button onClick={() => onNavClick('services')} className="hover:text-brand-400">Services</button></li>
+          <li><button onClick={() => onNavClick('booking')} className="hover:text-brand-400">Book Now</button></li>
+          <li><button onClick={() => onNavClick('contact')} className="hover:text-brand-400">Contact</button></li>
+        </ul>
+      </div>
+
+      <div>
+        <h5 className="text-white font-bold mb-4 uppercase tracking-wider text-sm">Working Hours</h5>
+        <ul className="space-y-2 text-sm">
+          <li className="flex justify-between"><span>Mon - Fri</span> <span>{BUSINESS_DETAILS.hours.weekdays}</span></li>
+          <li className="flex justify-between"><span>Saturday</span> <span>{BUSINESS_DETAILS.hours.saturday}</span></li>
+          <li className="flex justify-between"><span>Sunday</span> <span>{BUSINESS_DETAILS.hours.sunday}</span></li>
+        </ul>
+      </div>
+
+      <div>
+        <h5 className="text-white font-bold mb-4 uppercase tracking-wider text-sm">Find Us</h5>
+        <p className="text-sm mb-2">{BUSINESS_DETAILS.address.line1}</p>
+        <p className="text-sm mb-2">{BUSINESS_DETAILS.address.line2}</p>
+        <p className="text-sm text-brand-400 mt-4">{BUSINESS_DETAILS.email}</p>
+      </div>
+    </div>
+    <div className="border-t border-stone-800 mt-12 pt-8 text-center text-xs text-stone-500">
+      &copy; {new Date().getFullYear()} {BUSINESS_DETAILS.name}. All rights reserved. Website by Gemini.
+    </div>
+  </footer>
+);
+
+const ImageWithFallback = ({ src, alt, className }: { src: string, alt: string, className?: string }) => {
+  const [error, setError] = useState(false);
+  
+  if (error) {
+    return <div className={`bg-brand-100 flex items-center justify-center text-brand-300 ${className}`}><ImageOff className="w-12 h-12" /></div>;
+  }
+
+  return (
+    <img 
+      src={src} 
+      alt={alt} 
+      className={className} 
+      onError={() => setError(true)} 
+    />
+  );
+};
+
+// --- MAIN APP COMPONENT ---
+
+export default function App() {
+  const [activeSection, setActiveSection] = useState('home');
+  const [selectedService, setSelectedService] = useState<Service | null>(null);
+  const [schedule, setSchedule] = useState<DaySchedule[]>([]);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedTime, setSelectedTime] = useState<string | null>(null);
+  const [clientDetails, setClientDetails] = useState({ name: '', email: '', phone: '' });
+  const [step, setStep] = useState(1); // 1: Service, 2: Date/Time, 3: Details, 4: Payment
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [showSuccess, setShowSuccess] = useState(false);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [lastBooking, setLastBooking] = useState<Booking | null>(null);
+
+  useEffect(() => {
+    setSchedule(generateAvailability());
+    const saved = localStorage.getItem('luxe_bookings');
+    if (saved) setBookings(JSON.parse(saved));
+  }, []);
+
+  const handleNavClick = (sectionId: string) => {
+    setActiveSection(sectionId);
+    const element = document.getElementById(sectionId);
+    if (element) {
+      element.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
+  const startBooking = (service: Service) => {
+    setSelectedService(service);
+    setStep(2);
+    handleNavClick('booking');
+  };
+
+  const handleDateSelect = (date: string) => {
+    setSelectedDate(date);
+    setSelectedTime(null);
+  };
+
+  // Mock Notification Service
+  const notifyOwner = async (bookingDetails: any) => {
+    console.log("---------------------------------------------------");
+    console.log("📧 NOTIFICATION SERVICE TRIGGERED");
+    console.log(`To: ${BUSINESS_DETAILS.email}`);
+    console.log(`Subject: New Booking Alert - ${bookingDetails.clientName}`);
+    console.log(`Body: New booking for ${bookingDetails.serviceName} on ${bookingDetails.date} at ${bookingDetails.time}. Deposit Paid: R${bookingDetails.depositAmount}`);
+    console.log("---------------------------------------------------");
+    // In a real app, this would call an API endpoint like /api/send-email
+    return new Promise(resolve => setTimeout(resolve, 800));
+  };
+
+  const handleConfirmBooking = async () => {
+    if (!selectedService || !selectedDate || !selectedTime) return;
+
+    setIsProcessingPayment(true);
+    
+    // Simulate payment processing
+    await new Promise(resolve => setTimeout(resolve, 1500));
+
+    const depositAmount = BUSINESS_DETAILS.depositAmount;
+
+    // Create booking object
+    const newBooking: Booking = {
+      id: Date.now().toString(),
+      clientName: clientDetails.name,
+      clientEmail: clientDetails.email,
+      clientPhone: clientDetails.phone,
+      serviceId: selectedService.id,
+      date: selectedDate,
+      time: selectedTime,
+      depositAmount: depositAmount,
+      depositPaid: true,
+      status: 'confirmed'
+    };
+
+    // Save Booking
+    const updatedBookings = [...bookings, newBooking];
+    setBookings(updatedBookings);
+    setLastBooking(newBooking);
+    localStorage.setItem('luxe_bookings', JSON.stringify(updatedBookings));
+
+    // Update Schedule (Client side only)
+    const newSchedule = schedule.map(day => {
+      if (day.date === selectedDate) {
+        return {
+          ...day,
+          slots: day.slots.map(slot => 
+            slot.time === selectedTime ? { ...slot, available: false } : slot
+          )
+        };
+      }
+      return day;
+    });
+    setSchedule(newSchedule);
+
+    // Send Notification
+    await notifyOwner({
+      clientName: clientDetails.name,
+      serviceName: selectedService.name,
+      date: selectedDate,
+      time: selectedTime,
+      depositAmount: newBooking.depositAmount
+    });
+
+    setIsProcessingPayment(false);
+    setShowSuccess(true);
+  };
+
+  const resetBooking = () => {
+    setShowSuccess(false);
+    setStep(1);
+    setSelectedService(null);
+    setSelectedDate(null);
+    setSelectedTime(null);
+    setClientDetails({ name: '', email: '', phone: '' });
+    setLastBooking(null);
+    handleNavClick('home');
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-white">
+      <TopBar />
+      <Navbar onNavClick={handleNavClick} activeSection={activeSection} />
+
+      <main className="flex-grow">
+        {/* Hero Section */}
+        <section id="home" className="relative h-[85vh] min-h-[600px] flex items-center justify-center overflow-hidden bg-stone-900">
+          <div className="absolute inset-0">
+             <ImageWithFallback 
+               src="https://images.unsplash.com/photo-1604654894610-df63bc536371?ixlib=rb-4.0.3&auto=format&fit=crop&w=2070&q=80"
+               alt="Elegant Nail Art" 
+               className="w-full h-full object-cover opacity-80"
+             />
+             <div className="absolute inset-0 bg-stone-900/40" />
+          </div>
+          
+          <div className="relative z-10 text-center px-4 max-w-5xl mx-auto">
+            <span className="text-brand-200 font-bold tracking-widest uppercase text-sm mb-4 block animate-in fade-in slide-in-from-bottom-5 duration-700">Premium Nail Care</span>
+            <h1 className="text-5xl md:text-7xl font-serif font-bold text-white mb-6 leading-tight animate-in fade-in slide-in-from-bottom-8 duration-1000">
+              {BUSINESS_DETAILS.heroTitle} <span className="text-brand-300">{BUSINESS_DETAILS.heroHighlight}</span>
+            </h1>
+            <p className="text-lg md:text-xl text-stone-100 mb-10 font-light tracking-wide max-w-2xl mx-auto animate-in fade-in slide-in-from-bottom-10 duration-1000 delay-100">
+              {BUSINESS_DETAILS.heroSubtitle}
+            </p>
+            <div className="flex flex-col sm:flex-row gap-4 justify-center animate-in fade-in slide-in-from-bottom-10 duration-1000 delay-200">
+              <Button size="lg" onClick={() => handleNavClick('booking')} className="shadow-xl shadow-brand-900/20">Book Appointment</Button>
+              <Button size="lg" variant="secondary" onClick={() => handleNavClick('services')}>View Services</Button>
+            </div>
+          </div>
+        </section>
+
+        {/* About Section */}
+        <section id="about" className="py-24 bg-brand-50/50">
+          <div className="max-w-7xl mx-auto px-4 grid md:grid-cols-2 gap-16 items-center">
+            <div className="relative">
+              <div className="absolute -top-4 -left-4 w-full h-full border-2 border-brand-200 rounded-2xl"></div>
+              <ImageWithFallback 
+                src="https://images.unsplash.com/photo-1588058365548-9cab49b8827c?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80" 
+                alt="Nail Technician" 
+                className="rounded-2xl shadow-xl relative z-10 w-full bg-stone-200"
+              />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-brand-600 uppercase tracking-widest mb-2">About Us</h2>
+              <h3 className="text-4xl font-serif font-bold text-stone-900 mb-6">Dedicated to Healthy, Beautiful Nails</h3>
+              <p className="text-stone-600 mb-6 leading-relaxed">
+                {BUSINESS_DETAILS.aboutText}
+              </p>
+              <ul className="space-y-3 mb-8">
+                <li className="flex items-center text-stone-700"><CheckCircle className="w-5 h-5 text-brand-500 mr-3"/> Premium International Products</li>
+                <li className="flex items-center text-stone-700"><CheckCircle className="w-5 h-5 text-brand-500 mr-3"/> Hospital-grade Sterilization</li>
+                <li className="flex items-center text-stone-700"><CheckCircle className="w-5 h-5 text-brand-500 mr-3"/> 7-Day Chip-Free Guarantee</li>
+              </ul>
+              <Button variant="outline" onClick={() => handleNavClick('contact')}>Contact Us</Button>
+            </div>
+          </div>
+        </section>
+
+        {/* Services Section */}
+        <section id="services" className="py-24 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-16">
+            <h2 className="text-sm font-bold text-brand-600 uppercase tracking-widest mb-2">Our Menu</h2>
+            <h3 className="text-4xl font-serif font-bold text-stone-900 mb-4">Signature Services</h3>
+            <p className="text-stone-600 max-w-2xl mx-auto">
+              Select a service to view availability. A {BUSINESS_DETAILS.currencySymbol}{BUSINESS_DETAILS.depositAmount} deposit is required to secure your booking. 
+              All prices are in South African Rand (ZAR).
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+            {SERVICES.map(service => (
+              <ServiceCard key={service.id} service={service} onSelect={startBooking} />
+            ))}
+          </div>
+        </section>
+
+        {/* Booking Section */}
+        <section id="booking" className="py-24 bg-stone-50 border-y border-stone-200">
+          <div className="max-w-4xl mx-auto px-4">
+            <div className="text-center mb-12">
+              <h2 className="text-4xl font-serif font-bold text-stone-900 mb-4">Online Booking</h2>
+              <p className="text-stone-600">Secure your spot in 3 easy steps.</p>
+            </div>
+
+            <div className="bg-white rounded-2xl shadow-xl border border-stone-100 overflow-hidden">
+              {/* Progress Bar */}
+              <div className="bg-stone-50 border-b border-stone-100 p-4">
+                <div className="flex items-center justify-center space-x-4 text-sm font-medium">
+                  <span className={`flex items-center ${step >= 1 ? 'text-brand-600' : 'text-stone-400'}`}>
+                    <div className={`w-6 h-6 rounded-full flex items-center justify-center mr-2 text-xs ${step >= 1 ? 'bg-brand-600 text-white' : 'bg-stone-200 text-stone-500'}`}>1</div>
+                    Service
+                  </span>
+                  <div className="w-8 h-px bg-stone-300"></div>
+                  <span className={`flex items-center ${step >= 2 ? 'text-brand-600' : 'text-stone-400'}`}>
+                    <div className={`w-6 h-6 rounded-full flex items-center justify-center mr-2 text-xs ${step >= 2 ? 'bg-brand-600 text-white' : 'bg-stone-200 text-stone-500'}`}>2</div>
+                    Date & Time
+                  </span>
+                  <div className="w-8 h-px bg-stone-300"></div>
+                  <span className={`flex items-center ${step >= 3 ? 'text-brand-600' : 'text-stone-400'}`}>
+                    <div className={`w-6 h-6 rounded-full flex items-center justify-center mr-2 text-xs ${step >= 3 ? 'bg-brand-600 text-white' : 'bg-stone-200 text-stone-500'}`}>3</div>
+                    Confirm
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-6 md:p-10 min-h-[400px]">
+                {/* Step 1: Empty State */}
+                {step === 1 && (
+                  <div className="text-center py-12 flex flex-col items-center">
+                    <div className="w-16 h-16 bg-brand-50 rounded-full flex items-center justify-center mb-6">
+                      <User className="w-8 h-8 text-brand-500" />
+                    </div>
+                    <h3 className="text-xl font-bold text-stone-900 mb-2">Select a Treatment</h3>
+                    <p className="text-stone-500 mb-8 max-w-md">Please choose a service from our menu above to check our real-time availability.</p>
+                    <Button onClick={() => handleNavClick('services')}>View Menu</Button>
+                  </div>
+                )}
+
+                {/* Step 2: Date & Time */}
+                {step === 2 && selectedService && (
+                  <div className="animate-in fade-in slide-in-from-right-8 duration-300">
+                    <div className="mb-6 pb-6 border-b border-stone-100 flex justify-between items-center">
+                      <div>
+                        <h3 className="font-bold text-lg text-brand-900">{selectedService.name}</h3>
+                        <p className="text-sm text-stone-500">{selectedService.durationMin} mins • {BUSINESS_DETAILS.currencySymbol}{selectedService.price}</p>
+                      </div>
+                      <Button variant="ghost" size="sm" onClick={() => setStep(1)} className="text-xs">Change</Button>
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-8">
+                      <div>
+                        <label className="block text-sm font-bold text-stone-700 mb-3">Select Date</label>
+                        <div className="grid grid-cols-1 gap-2 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
+                          {schedule.map(day => (
+                            <button
+                              key={day.date}
+                              onClick={() => handleDateSelect(day.date)}
+                              className={`w-full flex justify-between items-center px-4 py-3 rounded-lg border text-sm transition-all ${
+                                selectedDate === day.date 
+                                  ? 'bg-brand-600 text-white border-brand-600 shadow-md ring-2 ring-brand-200' 
+                                  : 'bg-white border-stone-200 hover:border-brand-300 text-stone-700'
+                              }`}
+                            >
+                              <span className="font-medium">{new Date(day.date).toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+                              {day.slots.filter(s => s.available).length > 0 ? (
+                                <span className={`text-xs px-2 py-0.5 rounded-full ${selectedDate === day.date ? 'bg-white/20' : 'bg-green-100 text-green-700'}`}>
+                                  {day.slots.filter(s => s.available).length} slots
+                                </span>
+                              ) : (
+                                <span className="text-xs text-stone-400">Full</span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      
+                      <div>
+                        <label className="block text-sm font-bold text-stone-700 mb-3">Select Time</label>
+                        {!selectedDate ? (
+                          <div className="h-full flex items-center justify-center border-2 border-dashed border-stone-200 rounded-lg bg-stone-50 p-6 text-center">
+                            <p className="text-stone-400 text-sm">Choose a date to see available times</p>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-3 content-start">
+                            {schedule.find(d => d.date === selectedDate)?.slots.map((slot, idx) => (
+                              <button
+                                key={idx}
+                                disabled={!slot.available}
+                                onClick={() => setSelectedTime(slot.time)}
+                                className={`py-2 px-3 rounded-lg text-sm font-medium transition-all ${
+                                  !slot.available 
+                                    ? 'bg-stone-100 text-stone-300 cursor-not-allowed line-through' 
+                                    : selectedTime === slot.time
+                                      ? 'bg-brand-600 text-white shadow-md'
+                                      : 'bg-white border border-stone-200 hover:border-brand-400 text-brand-900 hover:bg-brand-50'
+                                }`}
+                              >
+                                {slot.time}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    
+                    <div className="mt-8 flex justify-end">
+                      <Button disabled={!selectedTime} onClick={() => setStep(3)}>Next Step</Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Step 3: Details & Payment */}
+                {step === 3 && selectedService && (
+                  <div className="animate-in fade-in slide-in-from-right-8 duration-300">
+                    <h3 className="font-serif font-bold text-xl mb-6 text-center">Finalize Booking</h3>
+                    
+                    <div className="bg-brand-50 p-6 rounded-xl border border-brand-100 mb-8 flex flex-col md:flex-row justify-between items-center gap-4">
+                       <div className="text-center md:text-left">
+                         <p className="font-bold text-brand-900 text-lg">{selectedService.name}</p>
+                         <p className="text-stone-600 flex items-center justify-center md:justify-start mt-1">
+                            <Calendar className="w-4 h-4 mr-2" />
+                            {new Date(selectedDate!).toLocaleDateString('en-ZA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                         </p>
+                         <p className="text-stone-600 flex items-center justify-center md:justify-start mt-1">
+                            <Clock className="w-4 h-4 mr-2" />
+                            {selectedTime}
+                         </p>
+                       </div>
+                       <div className="text-center md:text-right bg-white p-4 rounded-lg shadow-sm w-full md:w-auto">
+                         <p className="text-sm text-stone-500 mb-1">Total Service Price</p>
+                         <p className="text-lg text-stone-400 line-through">{BUSINESS_DETAILS.currencySymbol} {selectedService.price.toFixed(2)}</p>
+                         <div className="mt-2 pt-2 border-t border-stone-100">
+                            <p className="text-sm font-bold text-brand-600 uppercase">Deposit Due Now</p>
+                            <p className="text-3xl font-serif font-bold text-brand-900">{BUSINESS_DETAILS.currencySymbol} {BUSINESS_DETAILS.depositAmount.toFixed(2)}</p>
+                         </div>
+                       </div>
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-6 mb-8">
+                        <div>
+                            <label className="block text-sm font-medium text-stone-700 mb-1">First & Last Name</label>
+                            <input 
+                              type="text" 
+                              value={clientDetails.name}
+                              onChange={e => setClientDetails({...clientDetails, name: e.target.value})}
+                              className="w-full border border-stone-300 rounded-lg p-3 focus:ring-2 focus:ring-brand-500 focus:outline-none transition-shadow"
+                              placeholder="e.g. Thandi Nkosi"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium text-stone-700 mb-1">Mobile Number</label>
+                            <input 
+                              type="tel" 
+                              value={clientDetails.phone}
+                              onChange={e => setClientDetails({...clientDetails, phone: e.target.value})}
+                              className="w-full border border-stone-300 rounded-lg p-3 focus:ring-2 focus:ring-brand-500 focus:outline-none transition-shadow"
+                              placeholder="e.g. 082 123 4567"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="block text-sm font-medium text-stone-700 mb-1">Email Address (for receipt)</label>
+                            <input 
+                              type="email" 
+                              value={clientDetails.email}
+                              onChange={e => setClientDetails({...clientDetails, email: e.target.value})}
+                              className="w-full border border-stone-300 rounded-lg p-3 focus:ring-2 focus:ring-brand-500 focus:outline-none transition-shadow"
+                              placeholder="e.g. thandi@example.com"
+                            />
+                        </div>
+                    </div>
+                    
+                    <div className="flex items-start space-x-3 mb-8 text-sm text-stone-500 bg-stone-50 p-4 rounded-lg">
+                        <ShieldCheck className="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" />
+                        <p>
+                            By clicking "Pay Deposit & Book", you agree to our 24-hour cancellation policy. 
+                            The salon owner will be notified immediately of your booking.
+                        </p>
+                    </div>
+
+                    <div className="flex justify-between items-center">
+                      <Button variant="ghost" onClick={() => setStep(2)}>Back</Button>
+                      <Button 
+                        size="lg"
+                        onClick={handleConfirmBooking} 
+                        isLoading={isProcessingPayment}
+                        disabled={!clientDetails.name || !clientDetails.phone || !clientDetails.email}
+                      >
+                        Pay R{BUSINESS_DETAILS.depositAmount} & Book
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Contact Section */}
+        <section id="contact" className="bg-brand-50 py-24 relative overflow-hidden">
+           <div className="absolute top-0 right-0 w-64 h-64 bg-brand-200 rounded-full blur-3xl opacity-20 -translate-y-1/2 translate-x-1/2"></div>
+           <div className="max-w-7xl mx-auto px-4 grid md:grid-cols-2 gap-12 items-center relative z-10">
+              <div>
+                <h2 className="text-4xl font-serif font-bold text-brand-900 mb-6">Visit Our Studio</h2>
+                <p className="text-stone-600 mb-8 text-lg">
+                  We are conveniently located in Rosebank. Parking is available in the main center garage. 
+                  Walk-ins are welcome but appointments are recommended.
+                </p>
+                
+                <div className="space-y-6">
+                  <div className="flex items-start space-x-4">
+                     <div className="bg-white p-3 rounded-full shadow-sm text-brand-600">
+                        <MapPin className="w-6 h-6" />
+                     </div>
+                     <div>
+                       <p className="font-bold text-stone-900">Address</p>
+                       <p className="text-stone-600">{BUSINESS_DETAILS.address.line1}<br/>{BUSINESS_DETAILS.address.line2}</p>
+                     </div>
+                  </div>
+                  
+                  <div className="flex items-start space-x-4">
+                     <div className="bg-white p-3 rounded-full shadow-sm text-brand-600">
+                        <Phone className="w-6 h-6" />
+                     </div>
+                     <div>
+                       <p className="font-bold text-stone-900">Contact</p>
+                       <p className="text-stone-600">{BUSINESS_DETAILS.phone}<br/>{BUSINESS_DETAILS.email}</p>
+                     </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="h-96 bg-stone-200 rounded-3xl overflow-hidden relative shadow-2xl">
+                 <ImageWithFallback 
+                   src="https://images.unsplash.com/photo-1596462502278-27bfdd403348?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80" 
+                   alt="Map Location" 
+                   className="w-full h-full object-cover"
+                 />
+                 <div className="absolute inset-0 bg-black/10 flex items-center justify-center">
+                    <Button onClick={() => window.open(BUSINESS_DETAILS.address.googleMapsUrl, '_blank')} className="bg-white text-stone-900 hover:bg-stone-100 shadow-xl">
+                       Get Directions
+                    </Button>
+                 </div>
+              </div>
+           </div>
+        </section>
+      </main>
+
+      <Footer onNavClick={handleNavClick} />
+      
+      <ChatWidget services={SERVICES} />
+      
+      <SuccessModal 
+        isOpen={showSuccess} 
+        onClose={resetBooking} 
+        bookingDetails={lastBooking}
+      />
+      
+      {/* Hidden Admin Indicator */}
+      {bookings.length > 0 && (
+         <div className="fixed bottom-4 left-4 z-40 bg-stone-900 text-white text-xs px-3 py-1 rounded-full opacity-50 hover:opacity-100 transition-opacity cursor-default">
+            {bookings.length} Bookings Active
+         </div>
+      )}
+    </div>
+  );
+}
